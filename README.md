@@ -198,7 +198,7 @@ md workspaces profile --workspace workspace-id --visibility public --published-c
 md account profile --visibility private --published-calendar-ids ''
 ```
 
-Visibility and selected calendar IDs must be sent together; JSON `--input` accepts `published_calendar_ids` as an array. Private is the default. Public HTML and Markdown live at `/@handle` and `/@handle.md` and expose only ongoing/upcoming titles and times. Renaming releases the old handle immediately. Shared-in calendars cannot be published.
+Visibility and selected calendar IDs must be sent together; JSON `--input` accepts `published_calendar_ids` as an array. Private is the default. Public HTML and Markdown live at `/@handle` and `/@handle.md` and expose ongoing and upcoming event titles, dates, times, cancellation status, and locations the creator explicitly publishes. Renaming releases the old handle immediately. Shared-in calendars cannot be published.
 
 ## One event across calendars
 
