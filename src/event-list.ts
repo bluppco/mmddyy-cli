@@ -47,12 +47,12 @@ export async function listEvents(value: unknown, request: Request, now = new Dat
       throw error;
     }
     const { data } = result as { data: CalendarData };
-    groups.push({ calendar, events: data.events, occurrences: range ? data.occurrences : [], exceptions: data.exceptions });
+    groups.push({ calendar, events: data.events, occurrences: range ? data.occurrences : [], exceptions: data.exceptions, personal_time: range ? data.personal_time : undefined });
     singleResult = result;
   }
   // Preserve the established JSON response for explicit calendar/range calls.
   const json = input.calendar_id !== undefined && range ? singleResult : {
-    data: { calendars: groups.map(({ calendar, events, occurrences, exceptions }) => ({ calendar, events, ...(range ? { occurrences } : {}), ...(range && exceptions?.length ? { exceptions } : {}) })), ...(range ?? {}) },
+    data: { calendars: groups.map(({ calendar, events, occurrences, exceptions, personal_time }) => ({ calendar, events, ...(range ? { occurrences } : {}), ...(range && personal_time ? { personal_time } : {}), ...(range && exceptions?.length ? { exceptions } : {}) })), ...(range ?? {}) },
   };
   return { groups, range, timeZone: input.time_zone, json };
 }
@@ -82,7 +82,7 @@ export function formatEventList(list: EventList, options?: OutputOptions): strin
   const out = terminal(options);
   if (!list.groups.length) return `${out.muted('No calendars found.')}\n`;
   const heading = list.range ? `Events from ${list.range.from} to ${list.range.to} (end exclusive)` : 'All saved events · Repeating events shown once';
-  const sections = list.groups.map(({ calendar, events, occurrences, exceptions }) => {
+  const sections = list.groups.map(({ calendar, events, occurrences, exceptions, personal_time }) => {
     const locationFor = occurrenceLocations(exceptions);
     const zone = list.timeZone ?? calendar.time_zone;
     const row = (event: Event | undefined, title: string, start: string | number, end: string | number, allDay: boolean, repeating: boolean, location = event?.location) => {
@@ -101,10 +101,19 @@ export function formatEventList(list: EventList, options?: OutputOptions): strin
         return row(event, item.title, item.start, item.end, item.allDay, false, locationFor(item, event));
       })
       : events.map(event => row(event, event.title, event.all_day ? event.start_date! : event.start_at!, event.all_day ? event.end_date! : event.end_at!, Boolean(event.all_day), true));
+    if (list.range) rows.push(...personalTimeRows(personal_time, zone, options));
     rows.sort((a, b) => a.sort.localeCompare(b.sort));
     return `${out.title(calendar.name)}\n${out.field('Group', calendar.group)}\n${out.field('Time zone', zone)}\n\n${rows.length ? rows.map(item => item.text).join('\n\n') : out.muted(`No events${list.range ? ' in this range' : ''}.`, 2)}`;
   });
   return `${out.muted(heading)}\n\n${out.sections(sections)}\n`;
+}
+
+function personalTimeRows(blocks: CalendarData['personal_time'], zone: string, options?: OutputOptions) {
+  const out = terminal(options);
+  return (blocks ?? []).map(block => {
+    const time = when(block.start, block.end, false, zone);
+    return { sort: time.sort, text: out.record(block.title, [out.field('When', time.label), out.field('Event ID', block.extendedProps.seriesId, true)]) };
+  });
 }
 
 function calendarLabels(calendars: Destination[]) {
@@ -138,6 +147,7 @@ export function formatCombinedEvents(value: unknown, zone: string, options?: Out
       event?.canceled ? out.field('Status', 'Canceled') : '', out.field('ID', event?.id, true),
     ].filter(Boolean)) };
   });
+  rows.push(...personalTimeRows(data.personal_time, zone, options));
   rows.sort((a, b) => a.sort.localeCompare(b.sort));
   return out.sections([out.title('All calendars'), out.field('Time zone', zone),
     rows.length ? out.sections(rows.map(row => row.text)) : out.muted('No events in this range.')]) + '\n';

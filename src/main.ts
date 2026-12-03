@@ -64,7 +64,10 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
       const value = options[camel(flagFor(field))];
       if (value === undefined) continue;
       if (field === 'published_calendar_ids' || field === 'calendar_ids') input[field] = String(value).split(',').map(id => id.trim()).filter(Boolean);
-      else if (field === 'publish_location' || field === 'ics_removed') {
+      else if (['travel_before', 'prep_before', 'wrap_after', 'travel_after'].includes(field)) {
+        if (!/^\d+$/.test(value)) throw new CliError(`Use whole minutes for --${flagFor(field)}.`, 'invalid_input', 400);
+        input[field] = Number(value);
+      } else if (['publish_location', 'ics_removed', 'prep_first', 'travel_first_after', 'include_personal_time'].includes(field)) {
         if (value !== 'true' && value !== 'false') throw new CliError(`Use --${flagFor(field)} true or false.`, 'invalid_input', 400);
         input[field] = value === 'true';
       } else input[field] = value;

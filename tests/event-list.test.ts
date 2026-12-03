@@ -205,3 +205,18 @@ test('combined output falls back to visible placement IDs when calendar metadata
   expect(formatCombinedEvents({ data: { ...data, calendars: [{ id: personal.id, name: 'Family' }] } }, 'UTC')).toContain('Calendars: Family, work');
   expect(formatCombinedEvents({ data: { ...data, calendars: [{ id: personal.id }, { id: work.id, name: ' ' }] } }, 'UTC')).toContain('Calendars: personal, work');
 });
+
+test('ranged and combined schedules include a personal block whose parent lies outside the range', async () => {
+  const { formatCombinedEvents } = await import('../src/event-list');
+  const parent = event({ start_at: Date.parse(range.to), end_at: Date.parse(range.to) + 3600000 });
+  const block = { id: 'personal-block', title: 'Travel before', start: '2026-09-25T23:30:00Z', end: range.to, allDay: false,
+    extendedProps: { personalTime: true, seriesId: parent.id, kind: 'travel_before', originalStart: range.to,
+      meetingStart: range.to, meetingEnd: '2026-09-26T01:00:00Z' } };
+  const data = { events: [parent], occurrences: [], personal_time: [block] };
+  const result = await listEvents(range, async name => name === 'list_calendars' ? { data: [personal] } : { data });
+  expect(result.json).toMatchObject({ data: { calendars: [{ personal_time: [block] }] } });
+  for (const output of [formatEventList(result), formatCombinedEvents({ data }, 'UTC')]) {
+    expect(output).toContain('Travel before');
+    expect(output).toContain(parent.id);
+  }
+});

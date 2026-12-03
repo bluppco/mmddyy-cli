@@ -91,6 +91,18 @@ calendar automatically. Duplicate names require an ID only when filtering to one
 calendar. Supply both `--from` and `--to` to show occurrences in that range,
 including each recurrence, instead of all saved events. Range ends are exclusive.
 
+## Personal travel and prep time
+
+Use the canonical event ID on any calendar where you can see the timed event. Even viewers can change their own durations. Each set command replaces all four durations and both order choices. Omitted durations are zero. To prepare before leaving, add `--prep-first true`. To travel before wrapping up, add `--travel-first-after true`.
+
+```sh
+md personal-time set --calendar CALENDAR_ID --event EVENT_ID --travel-before 30 --prep-before 15 --wrap-after 10
+md personal-time get --calendar CALENDAR_ID --event EVENT_ID
+md personal-time clear --calendar CALENDAR_ID --event EVENT_ID --original-start 2026-12-10T10:00:00Z
+```
+
+Use `--original-start` on a repeating event to set or read one occurrence. Set all durations to zero to skip that date, or clear the override to restore the series settings. Ranged listings include personal blocks. To include anonymous Busy entries in a snapshot, use `md calendars export --calendar CALENDAR_ID --include-personal-time true`. For an existing feed, use `md subscriptions update` with the same flags. Anyone with access to the destination can see those occupied times.
+
 Dates and updates:
 
 - Timed inputs are local ISO datetimes. Timezone defaults to the calendar timezone.

@@ -92,3 +92,20 @@ test('calendar export writes the requested file in JSON mode and preserves ICS b
     expect(await Bun.file(target).text()).toBe(ics);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('personal time CLI sends typed minutes, layout choices and the original occurrence', async () => {
+  const args = ['--json', 'personal-time', 'set', '--calendar', 'shared', '--event', 'visit',
+    '--original-start', '2026-12-10T10:00:00Z', '--prep-before', '15', '--travel-before', '30', '--prep-first', 'true'];
+  const script = `import { mock } from 'bun:test';
+    mock.module(process.cwd() + '/src/client.ts', () => ({ connect: async () => {}, call: async (_store, name, input) => ({ data: { name, input } }) }));
+    process.execArgv = [];
+    process.argv = [process.execPath, 'src/main.ts', ...${JSON.stringify(args)}];
+    await import(process.cwd() + '/src/main.ts');`;
+  const child = Bun.spawn([process.execPath, '--eval', script], { stdout: 'pipe', stderr: 'pipe' });
+  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect(status, stderr).toBe(0);
+  expect(JSON.parse(stdout).data).toEqual({ name: 'set_personal_time', input: {
+    calendar_id: 'shared', event_id: 'visit', original_start: '2026-12-10T10:00:00Z',
+    travel_before: 30, prep_before: 15, wrap_after: 0, travel_after: 0, prep_first: true, travel_first_after: false,
+  } });
+});
