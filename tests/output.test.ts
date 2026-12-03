@@ -54,7 +54,7 @@ test('other operations show readable dates, results and full sharing links', () 
   const invite = formatOutput({ data: [{ id, role: 'viewer', expires_at: expires, revoked_at: null }] }, 'list_invites', plain);
   expect(invite).toContain('Expires at: 2026-09-26 12:00:00 UTC');
   expect(invite).not.toContain(String(expires));
-  expect(formatOutput({ data: { ok: true } }, 'delete_event', plain)).toBe('Event deleted.\n');
+  expect(formatOutput({ data: { ok: true } }, 'delete_event', plain)).toBe('Event removed from this calendar.\n');
   expect(formatOutput({ data: { connected: false } }, undefined, plain)).toBe('Disconnected.\n');
   expect(formatOutput({ data: [{ id, name: 'Sam', role: 'editor' }] }, 'list_members', plain)).toContain(`Sam\n  ID: ${id}\n  Role: editor`);
   const url = `https://example.com/join#token=${'a'.repeat(64)}`;

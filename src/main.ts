@@ -9,7 +9,7 @@ import { call } from './client';
 import { serveStdio } from './mcp';
 import { formatOutput } from './output';
 import { terminal, terminalOptions } from './terminal';
-import { listEvents, formatEventList } from './event-list';
+import { listEvents, formatEventList, formatCombinedEvents } from './event-list';
 
 const program = new Command().name('md').version(version).description('Your calendars, events and sharing from the terminal.').option('--server <origin>', 'Server origin', process.env.MMDDYY_SERVER ?? 'https://mcp.mmddyy.app').option('--json', 'Machine-readable JSON output').configureOutput({ writeErr: () => {} }).exitOverride();
 const store = () => new AuthStore(serverOrigin(program.opts().server));
@@ -62,10 +62,12 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
     }
     for (const field of Object.keys(op.schema.shape)) {
       const value = options[camel(flagFor(field))];
-      if (field === 'ics_removed' && value !== undefined) {
+      if (value === undefined) continue;
+      if (field === 'published_calendar_ids' || field === 'calendar_ids') input[field] = String(value).split(',').map(id => id.trim()).filter(Boolean);
+      else if (field === 'publish_location' || field === 'ics_removed') {
         if (value !== 'true' && value !== 'false') throw new CliError(`Use --${flagFor(field)} true or false.`, 'invalid_input', 400);
         input[field] = value === 'true';
-      } else if (value !== undefined) input[field] = field === 'published_calendar_ids' ? String(value).split(',').map(id => id.trim()).filter(Boolean) : value;
+      } else input[field] = value;
     }
     if (options.timed) {
       if (options.allDay) throw new CliError('Choose --all-day or --timed.', 'invalid_input', 400);
@@ -80,6 +82,10 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
     if ('request_id' in op.schema.shape) input.request_id ??= crypto.randomUUID();
     input = op.schema.parse(input);
     const result = await call(store(), name, input);
+    if (name === 'list_combined_events' && !program.opts().json) {
+      process.stdout.write(formatCombinedEvents(result, String(input.time_zone ?? 'UTC')));
+      return;
+    }
     if (name === 'export_calendar') {
       const payload = z.object({ data: z.object({ ics: z.string() }) }).parse(result);
       if (options.output) {

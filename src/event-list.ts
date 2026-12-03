@@ -7,6 +7,7 @@ type Request = (name: OperationName, input: Record<string, unknown>) => Promise<
 type EventGroup = CalendarData & { calendar: CalendarSummary };
 type Event = CalendarData['events'][number];
 type Occurrence = CalendarData['occurrences'][number];
+type Destination = Pick<CalendarSummary, 'id' | 'name' | 'group'>;
 export type EventList = { groups: EventGroup[]; range?: { from: string; to: string }; timeZone?: string; json: unknown };
 
 export async function listEvents(value: unknown, request: Request, now = new Date()): Promise<EventList> {
@@ -87,7 +88,7 @@ export function formatEventList(list: EventList, options?: OutputOptions): strin
     const row = (event: Event | undefined, title: string, start: string | number, end: string | number, allDay: boolean, repeating: boolean, location = event?.location) => {
       const time = when(start, end, allDay, zone);
       const recurrence = repeating && event && event.recurrence !== 'none' ? `Repeats ${event.recurrence}${event.repeat_until ? ` until ${event.repeat_until}` : ''}` : '';
-      return { sort: time.sort, text: [out.title(title, 2), out.text(time.label, 4),
+      return { sort: time.sort, text: [out.title(title, 2), out.text(time.label, 4), event?.canceled ? out.text('Canceled', 4) : '',
         location ? out.text(`Location: ${location}`, 4) : '',
         event?.notes?.trim() ? out.text(`Notes: ${event.notes}`, 4) : '', recurrence ? out.muted(recurrence, 4) : '',
         out.field('ID', event?.id, true),
@@ -104,4 +105,55 @@ export function formatEventList(list: EventList, options?: OutputOptions): strin
     return `${out.title(calendar.name)}\n${out.field('Group', calendar.group)}\n${out.field('Time zone', zone)}\n\n${rows.length ? rows.map(item => item.text).join('\n\n') : out.muted(`No events${list.range ? ' in this range' : ''}.`, 2)}`;
   });
   return `${out.muted(heading)}\n\n${out.sections(sections)}\n`;
+}
+
+function calendarLabels(calendars: Destination[]) {
+  const count = new Map<string, number>();
+  const groupCount = new Map<string, number>();
+  for (const calendar of calendars) {
+    count.set(calendar.name, (count.get(calendar.name) ?? 0) + 1);
+    const key = JSON.stringify([calendar.group, calendar.name]);
+    groupCount.set(key, (groupCount.get(key) ?? 0) + 1);
+  }
+  return new Map(calendars.map(calendar => {
+    let label = calendar.name;
+    if (count.get(label)! > 1 && calendar.group) label = `${calendar.group} / ${calendar.name}`;
+    if (groupCount.get(JSON.stringify([calendar.group, calendar.name]))! > 1) label += ` (${calendar.id})`;
+    return [calendar.id, label];
+  }));
+}
+
+export function formatCombinedEvents(value: unknown, zone: string, options?: OutputOptions): string {
+  const { data } = value as { data: CalendarData & { calendars?: Destination[] } };
+  const names = calendarLabels((data.calendars ?? []).filter(calendar => calendar.name?.trim()));
+  const locationFor = occurrenceLocations(data.exceptions);
+  const series = new Map(data.events.map(event => [event.id, event]));
+  const out = terminal(options);
+  const rows = data.occurrences.map(occurrence => {
+    const event = series.get(occurrence.extendedProps.seriesId);
+    const time = when(occurrence.start, occurrence.end, occurrence.allDay, zone);
+    const destinations = event?.calendar_ids.map(id => names.get(id) ?? id).join(', ');
+    return { sort: time.sort, text: out.record(occurrence.title, [
+      out.field('When', time.label), out.field('Calendars', destinations), out.field('Location', locationFor(occurrence, event)),
+      event?.canceled ? out.field('Status', 'Canceled') : '', out.field('ID', event?.id, true),
+    ].filter(Boolean)) };
+  });
+  rows.sort((a, b) => a.sort.localeCompare(b.sort));
+  return out.sections([out.title('All calendars'), out.field('Time zone', zone),
+    rows.length ? out.sections(rows.map(row => row.text)) : out.muted('No events in this range.')]) + '\n';
+}
+
+export function formatUnplacedEvents(events: Event[], options?: OutputOptions): string {
+  const out = terminal(options);
+  if (!events.length) return out.muted('No unplaced events.') + '\n';
+  return out.sections(events.map(event => {
+    const start = event.all_day ? event.start_date! : event.start_at!;
+    const end = event.all_day ? event.end_date! : event.end_at!;
+    return out.record(event.title, [
+      out.field('When', when(start, end, event.all_day, event.time_zone).label),
+      out.field('Time zone', event.time_zone), out.field('Location', event.location),
+      event.recurrence !== 'none' ? out.field('Repeats', event.recurrence + (event.repeat_until ? ` until ${event.repeat_until}` : '')) : '',
+      event.canceled ? out.field('Status', 'Canceled') : '', out.field('ID', event.id, true),
+    ]);
+  })) + '\n';
 }

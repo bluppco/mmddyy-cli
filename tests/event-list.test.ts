@@ -2,13 +2,12 @@ import { expect, test } from 'bun:test';
 import stringWidth from 'string-width';
 import { listEvents, formatEventList } from '../src/event-list';
 import { CliError } from '../src/auth';
-import type { CalendarSummary } from '../../astro/src/lib/types';
-import type { Events } from '../../astro/src/lib/loomup.generated';
+import type { CalendarSummary, EventView } from '../../astro/src/lib/types';
 import type { OperationName } from '../../mcp/src/contracts';
 
 const personal: CalendarSummary = { id: 'personal', workspace_id: 'workspace', name: 'My calendar', group: 'Personal', role: 'owner', time_zone: 'Asia/Kolkata', color: '#7655dd', visibility: 'private', audience: 'restricted', is_default: true, bootstrap_key: null, created_by: 'user', created_at: 0 };
 const work = { ...personal, id: 'work', name: 'Work', group: 'Team', time_zone: 'UTC' };
-const event = (overrides: Partial<Events> = {}): Events => ({ id: 'event', calendar_id: personal.id, workspace_id: 'workspace', title: 'Design review', notes: '', location: '', all_day: false, start_at: Date.parse('2026-09-19T04:30Z'), end_at: Date.parse('2026-09-19T05:30Z'), start_date: null, end_date: null, recurrence: 'none', repeat_until: null, time_zone: 'Asia/Kolkata', created_by: 'user', created_at: 0, updated_at: 0, client_key: null, ...overrides });
+const event = (overrides: Partial<EventView> = {}): EventView => ({ id: 'event', calendar_id: personal.id, calendar_ids: [personal.id], notes_calendar_id: personal.id, can_edit: true, canceled: false, publish_location: false, title: 'Design review', notes: '', location: '', all_day: false, start_at: Date.parse('2026-09-19T04:30Z'), end_at: Date.parse('2026-09-19T05:30Z'), start_date: null, end_date: null, recurrence: 'none', repeat_until: null, time_zone: 'Asia/Kolkata', ...overrides });
 const range = { from: '2026-09-19T00:00:00Z', to: '2026-09-26T00:00:00Z' };
 
 test('long event titles, locations and headings wrap on narrow terminals', () => {
@@ -130,6 +129,19 @@ test('CLI bare events list routes through the grouped formatter in text and JSON
   }
 });
 
+test('combined output uses series identity for destination labels and cancellation', async () => {
+  const { formatCombinedEvents } = await import('../src/event-list');
+  const first = { ...event(), calendar_ids: [personal.id, work.id], canceled: true };
+  const second = { ...first, id: 'distinct', calendar_ids: [work.id], canceled: false };
+  const occurrence = (series: typeof first) => ({
+    id: series.id + '@1', title: series.title, start: '2026-09-19T04:30:00Z', end: '2026-09-19T05:30:00Z', allDay: false, extendedProps: { seriesId: series.id },
+  });
+  const text = formatCombinedEvents({ data: { calendars: [personal, { ...work, name: personal.name }], events: [first, second], occurrences: [occurrence(first), occurrence(second)] } }, 'UTC');
+  expect(text.match(/Design review/g)).toHaveLength(2);
+  expect(text.match(/Canceled/g)).toHaveLength(1);
+  expect(text).toContain('Personal / My calendar, Team / My calendar');
+});
+
 test('ranged calendar output uses the location of the changed occurrence', async () => {
   const original = event({ recurrence: 'weekly', location: 'Old gym' });
   const originalStart = '2026-09-19T04:30:00Z';
@@ -143,4 +155,53 @@ test('ranged calendar output uses the location of the changed occurrence', async
   const text = formatEventList(await listEvents({ calendar_id: personal.id, ...range }, request));
   expect(text).toContain('New gym');
   expect(text).not.toContain('Old gym');
+});
+
+test('unplaced list shows the actual inclusive dates and canceled status', async () => {
+  const { formatOutput } = await import('../src/output');
+  const workshop = event({ canceled: true, calendar_id: '', calendar_ids: [], notes_calendar_id: null,
+    all_day: true, start_date: '2026-09-19', end_date: '2026-09-21', start_at: null, end_at: null });
+  const text = formatOutput({ data: { events: [workshop] } }, 'list_unplaced_events');
+  expect(text).toContain('2026-09-19–2026-09-20 · All day');
+  expect(text).toContain('Canceled');
+  expect(text).toContain(workshop.id);
+  expect(text).not.toContain('2026-09-21');
+  expect(text).not.toContain('Calendar ids');
+});
+
+test('combined command uses one read for occurrence identity, cancellation and calendar labels', async () => {
+  const data = {
+    calendars: [personal, work].map(({ id, group, name }) => ({ id, group, name })),
+    events: [event({ canceled: true, calendar_ids: [personal.id, work.id] })],
+    occurrences: [{ id: 'event@1', title: 'Design review', start: '2026-09-19T04:30Z', end: '2026-09-19T05:30Z', allDay: false, extendedProps: { seriesId: 'event' } }],
+  };
+  for (const json of [false, true]) {
+    const script = `import { mock } from 'bun:test';
+      mock.module(process.cwd() + '/src/client.ts', () => ({ connect: async () => {}, call: async (_store, name) => {
+        if (name !== 'list_combined_events') throw Error('unexpected second lookup: ' + name);
+        return { data: ${JSON.stringify(data)} };
+      } }));
+      process.execArgv = [];
+      process.argv = [process.execPath, 'src/main.ts', ...${JSON.stringify(json ? ['--json'] : [])}, 'events', 'combined'];
+      await import(process.cwd() + '/src/main.ts');`;
+    const child = Bun.spawn([process.execPath, '--eval', script], { stdout: 'pipe', stderr: 'pipe' });
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(status, stderr).toBe(0);
+    if (json) expect(JSON.parse(stdout)).toEqual({ data });
+    else {
+      expect(stdout.match(/Design review/g)).toHaveLength(1);
+      expect(stdout).toContain('My calendar, Work');
+      expect(stdout).toContain('Canceled');
+    }
+  }
+});
+
+test('combined output falls back to visible placement IDs when calendar metadata is incomplete', async () => {
+  const { formatCombinedEvents } = await import('../src/event-list');
+  const series = event({ calendar_ids: [personal.id, work.id] });
+  const data = { events: [series], occurrences: [{ id: 'event@1', title: series.title, start: '2026-09-19T04:30Z',
+    end: '2026-09-19T05:30Z', allDay: false, extendedProps: { seriesId: series.id } }] };
+  expect(formatCombinedEvents({ data }, 'UTC')).toContain('Calendars: personal, work');
+  expect(formatCombinedEvents({ data: { ...data, calendars: [{ id: personal.id, name: 'Family' }] } }, 'UTC')).toContain('Calendars: Family, work');
+  expect(formatCombinedEvents({ data: { ...data, calendars: [{ id: personal.id }, { id: work.id, name: ' ' }] } }, 'UTC')).toContain('Calendars: personal, work');
 });

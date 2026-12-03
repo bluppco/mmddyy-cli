@@ -52,6 +52,22 @@ test('delivery and occurrence commands expose their required inputs', async () =
   }
 });
 
+test('event creation sends one request with the origin, destinations and explicit location consent', async () => {
+  const args = ['--json', 'events', 'create', '--calendar', 'staff', '--calendar-ids', 'staff, volunteers,attendees',
+    '--title', 'Workshop', '--start', '2026-12-10T18:00', '--end', '2026-12-10T19:00', '--publish-location', 'false'];
+  const script = `import { mock } from 'bun:test';
+    mock.module(process.cwd() + '/src/client.ts', () => ({ connect: async () => {}, call: async (_store, name, input) => ({ data: { name, input } }) }));
+    process.execArgv = [];
+    process.argv = [process.execPath, 'src/main.ts', ...${JSON.stringify(args)}];
+    await import(process.cwd() + '/src/main.ts');`;
+  const child = Bun.spawn([process.execPath, '--eval', script], { stdout: 'pipe', stderr: 'pipe' });
+  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect(status, stderr).toBe(0);
+  expect(JSON.parse(stdout)).toMatchObject({ data: { name: 'create_event', input: {
+    calendar_id: 'staff', calendar_ids: ['staff', 'volunteers', 'attendees'], publish_location: false,
+  } } });
+});
+
 test('calendar export writes the requested file in JSON mode and preserves ICS bytes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'mmddyy-export-'));
   try {

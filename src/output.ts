@@ -1,4 +1,6 @@
 import type { OperationName } from '../../mcp/src/contracts';
+import { formatUnplacedEvents } from './event-list';
+import type { EventView } from '../../astro/src/lib/types';
 import { formatCalendars } from './calendar-output';
 import { terminal, type OutputOptions } from './terminal';
 
@@ -23,7 +25,7 @@ export function formatOutput(value: unknown, operation?: OperationName, options?
       ? item.published_calendar_ids.map(id => out.field('Published calendar ID', id, true))
       : [out.field('Published calendars', 'None')] : []),
   ]);
-  const success: Partial<Record<OperationName, string>> = { delete_event: 'Event deleted.', remove_member: 'Member removed.', revoke_invite: 'Invitation revoked.' };
+  const success: Partial<Record<OperationName, string>> = { delete_event: 'Event removed from this calendar.', remove_member: 'Member removed.', revoke_invite: 'Invitation revoked.' };
   if (object(data).ok === true && operation && success[operation]) return `${out.success(success[operation]!)}\n`;
   if (typeof object(data).connected === 'boolean') return `${out.success(object(data).connected ? 'Connected.' : 'Disconnected.')}\n`;
   if (operation === 'list_calendars') return formatCalendars(data as Parameters<typeof formatCalendars>[0], options);
@@ -66,5 +68,6 @@ export function formatOutput(value: unknown, operation?: OperationName, options?
     if (!Array.isArray(items) || !items.length) return `${out.muted(empty)}\n`;
     return `${out.sections(items.map(item => render(object(item))))}\n`;
   }
+  if (operation === 'list_unplaced_events') return formatUnplacedEvents(object(data).events as EventView[], options);
   return Array.isArray(data) ? list(data, 'No results found.', record) : `${data && typeof data === 'object' ? record(object(data)) : out.text(String(data ?? 'Done.'))}\n`;
 }

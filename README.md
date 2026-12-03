@@ -98,8 +98,9 @@ Dates and updates:
   September 18 alone means `--start 2026-09-18 --end 2026-09-19`.
 - `--timed` changes an existing all-day event to a timed event; supply matching times.
 - Recurrence is `none`, `daily`, or `weekly`. `--repeat-until` is inclusive.
-- Updates preserve omitted fields. Recurring edits and deletion affect the entire
-  series, including past occurrences. Use a stored event ID, not an occurrence ID.
+- Updates preserve omitted fields. A series update or cancellation applies to every
+  occurrence across its destinations. Use the stored event ID. Removing a placement
+  removes the series only from the named calendar.
 - View ranges are bounded by the calendar service. All upstream pages are followed.
 - A create accepts `--request-id` for safe repetition of the same request. Supply
   your own stable ID when retrying after an uncertain result. Sharing-link creation
@@ -199,6 +200,26 @@ md account profile --visibility private --published-calendar-ids ''
 
 Visibility and selected calendar IDs must be sent together; JSON `--input` accepts `published_calendar_ids` as an array. Private is the default. Public HTML and Markdown live at `/@handle` and `/@handle.md` and expose only ongoing/upcoming titles and times. Renaming releases the old handle immediately. Shared-in calendars cannot be published.
 
+## One event across calendars
+
+Create one event with several destinations using their calendar IDs. The original calendar holds its private notes. The creator controls shared details. Editors of each destination can remove its placement.
+
+```sh
+md events create --calendar staff --calendar-ids staff,volunteers,public \
+  --title Workshop --start 2026-12-10T18:00 --end 2026-12-10T19:00
+md events update --event EVENT_ID --start 2026-12-10T19:00 --end 2026-12-10T20:00
+md events combined --from 2026-12-10T00:00:00Z --to 2026-12-11T00:00:00Z
+md --json events combined
+md events remove --calendar volunteers --event EVENT_ID
+md events place --calendar volunteers --event EVENT_ID
+md events notes --calendar staff --event EVENT_ID --notes 'Volunteer briefing at 17:00'
+md events cancel --event EVENT_ID
+md events unplaced
+```
+
+Combined output shows each occurrence once with the accessible destinations. Its default date range is the next 30 days in UTC. Combined JSON includes the series in `events` and their in-range `occurrences`. Match a series’ `calendar_ids` to the returned `calendars` for destination names and groups. The grouped `events list` JSON format is unchanged. Removal of the final placement puts the event in the creator’s unplaced list. The legacy `events delete` command removes the specified placement. Cancellation marks every remaining placement as canceled.
+
+Use `--publish-location true` to let published profiles display an event’s shared location and `--publish-location false` to withdraw that consent. Both require the write and profile OAuth scopes. Leaving the setting out of an update preserves its value.
 
 ### Calendar subscriptions and Google delivery
 
