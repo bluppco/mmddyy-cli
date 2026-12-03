@@ -198,3 +198,35 @@ md account profile --visibility private --published-calendar-ids ''
 ```
 
 Visibility and selected calendar IDs must be sent together; JSON `--input` accepts `published_calendar_ids` as an array. Private is the default. Public HTML and Markdown live at `/@handle` and `/@handle.md` and expose only ongoing/upcoming titles and times. Renaming releases the old handle immediately. Shared-in calendars cannot be published.
+
+
+### Calendar subscriptions and Google delivery
+
+`md calendars export --calendar CALENDAR_ID --output schedule.ics` writes a snapshot.
+Importing that file receives no future updates. Omit `--output` to write iCalendar
+content to stdout, or use `--json` for the structured result.
+
+`md subscriptions create --calendar CALENDAR_ID` creates or replaces a private
+read-only subscription URL. Keep the URL private. Refresh timing depends on the
+receiving calendar app. Revoke it with `md subscriptions revoke --calendar CALENDAR_ID`.
+Previously downloaded events can remain after revocation.
+
+Inspect delivery with `md integrations status --calendar CALENDAR_ID`. Start Google
+setup with `md integrations google --calendar CALENDAR_ID --action google-connect
+--destination GOOGLE_CALENDAR_ID --ics-removed true --mode publish` and open the
+returned consent URL in your browser. Remove existing subscriptions and imported
+copies of the schedule from that destination before connecting. In a pilot with Google review enabled, choose `--mode
+review` to preserve Google changes for an authorized mmddyy editor to approve.
+Use `--mode private` in an enabled pilot to apply supported clean edits to events
+you created from a Google destination with exclusive write access. Cancellations,
+competing edits, and uncertain access require review. Status includes the reason
+and both versions. Reconnect preserves the chosen mode. Publishing remains the default.
+Use `google-reconnect --ics-removed true` or `google-disconnect` as the action to manage the connection.
+Resolve a listed conflict with `--action google-resolve --conflict-id CONFLICT_ID
+--choice local` or `--choice remote`.
+
+Use `md occurrences update --calendar CALENDAR_ID --event SERIES_ID --original-start
+ORIGINAL_DATE_OR_INSTANT --title TITLE` to change one occurrence. `md occurrences
+delete` cancels one occurrence. For a previously changed occurrence, pass its current
+`--previous-revision` from the event-list result. Keep the original start identifier
+after moving an occurrence.

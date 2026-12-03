@@ -42,3 +42,37 @@ test('CLI auth failures use exit 3 and stderr in both JSON and text modes', asyn
     }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('delivery and occurrence commands expose their required inputs', async () => {
+  for (const [group, command, flag] of [['calendars', 'export', '--output'], ['subscriptions', 'create', '--calendar'], ['integrations', 'google', '--ics-removed'], ['occurrences', 'update', '--previous-revision']]) {
+    const child = Bun.spawn([process.execPath, 'src/main.ts', group!, command!, '--help'], { stdout: 'pipe', stderr: 'pipe' });
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(status, stderr).toBe(0);
+    expect(stdout).toContain(flag!);
+  }
+});
+
+test('calendar export writes the requested file in JSON mode and preserves ICS bytes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mmddyy-export-'));
+  try {
+    const target = join(dir, 'Shared schedule.ics');
+    const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//mmddyy//EN\r\nEND:VCALENDAR\r\n';
+    const args = ['--json', 'calendars', 'export', '--calendar', 'staff', '--output', target];
+    const script = `import { mock } from 'bun:test';
+      mock.module(process.cwd() + '/src/client.ts', () => ({
+        connect: async () => {},
+        call: async (_store, name, input) => {
+          if (name !== 'export_calendar' || input.calendar_id !== 'staff') throw new Error('Incorrect calendar export request.');
+          return {data: {ics: ${JSON.stringify(ics)}}};
+        }
+      }));
+      process.execArgv = [];
+      process.argv = [process.execPath, 'src/main.ts', ...${JSON.stringify(args)}];
+      await import(process.cwd() + '/src/main.ts');`;
+    const child = Bun.spawn([process.execPath, '--eval', script], { stdout: 'pipe', stderr: 'pipe' });
+    const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(exit, stderr).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ data: { path: target } });
+    expect(await Bun.file(target).text()).toBe(ics);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

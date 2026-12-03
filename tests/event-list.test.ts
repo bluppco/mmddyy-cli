@@ -129,3 +129,18 @@ test('CLI bare events list routes through the grouped formatter in text and JSON
     else { expect(stdout).toMatch(/My calendar[\s\S]*Personal[\s\S]*Work[\s\S]*Team/); expect(stdout).not.toContain('calendar_id'); }
   }
 });
+
+test('ranged calendar output uses the location of the changed occurrence', async () => {
+  const original = event({ recurrence: 'weekly', location: 'Old gym' });
+  const originalStart = '2026-09-19T04:30:00Z';
+  const data = {
+    events: [original],
+    occurrences: [{ id: 'event@edited', title: original.title, start: originalStart, end: '2026-09-19T05:30:00Z', allDay: false,
+      extendedProps: { seriesId: original.id, originalStart, revision: 'new' } }],
+    exceptions: [{ event_id: original.id, original_start: originalStart, revision: 'new', fields: { location: 'New gym' } }],
+  };
+  const request = async (name: OperationName) => name === 'list_calendars' ? { data: [personal] } : { data };
+  const text = formatEventList(await listEvents({ calendar_id: personal.id, ...range }, request));
+  expect(text).toContain('New gym');
+  expect(text).not.toContain('Old gym');
+});

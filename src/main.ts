@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command, CommanderError } from 'commander';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { commandTools, operations, type OperationName } from '../../mcp/src/contracts';
 import { version } from './version';
@@ -34,6 +34,7 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
   }
   const op = operations[name];
   const command = parent.command(parts.at(-1)!).description(op.description).option('--input <file>', 'Read a JSON object from a file, or - for stdin');
+  if (name === 'export_calendar') command.option('--output <file>', 'Write the iCalendar snapshot to this file. Defaults to stdout.');
   if (name === 'list_events') command.description('List all saved events grouped by calendar. Optionally filter by calendar or date range.');
   for (const [field, schema] of Object.entries(op.schema.shape)) {
     const flag = flagFor(field);
@@ -61,7 +62,10 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
     }
     for (const field of Object.keys(op.schema.shape)) {
       const value = options[camel(flagFor(field))];
-      if (value !== undefined) input[field] = field === 'published_calendar_ids' ? String(value).split(',').map(id => id.trim()).filter(Boolean) : value;
+      if (field === 'ics_removed' && value !== undefined) {
+        if (value !== 'true' && value !== 'false') throw new CliError(`Use --${flagFor(field)} true or false.`, 'invalid_input', 400);
+        input[field] = value === 'true';
+      } else if (value !== undefined) input[field] = field === 'published_calendar_ids' ? String(value).split(',').map(id => id.trim()).filter(Boolean) : value;
     }
     if (options.timed) {
       if (options.allDay) throw new CliError('Choose --all-day or --timed.', 'invalid_input', 400);
@@ -75,7 +79,17 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
     }
     if ('request_id' in op.schema.shape) input.request_id ??= crypto.randomUUID();
     input = op.schema.parse(input);
-    output(await call(store(), name, input), name);
+    const result = await call(store(), name, input);
+    if (name === 'export_calendar') {
+      const payload = z.object({ data: z.object({ ics: z.string() }) }).parse(result);
+      if (options.output) {
+        await writeFile(options.output, payload.data.ics, { mode: 0o600 });
+        if (program.opts().json) output({ data: { path: options.output } });
+      } else if (program.opts().json) output(payload);
+      else process.stdout.write(payload.data.ics);
+      return;
+    }
+    output(result, name);
   });
 }
 // Bare commands are requests for help, including command groups such as `auth`.

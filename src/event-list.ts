@@ -1,11 +1,12 @@
 import { operations, type OperationName } from '../../mcp/src/contracts';
 import type { CalendarData, CalendarSummary } from '../../astro/src/lib/types';
-import type { Events } from '../../astro/src/lib/loomup.generated';
 import { CliError } from './auth';
 import { terminal, type OutputOptions } from './terminal';
 
 type Request = (name: OperationName, input: Record<string, unknown>) => Promise<unknown>;
-type EventGroup = { calendar: CalendarSummary; events: CalendarData['events']; occurrences: CalendarData['occurrences'] };
+type EventGroup = CalendarData & { calendar: CalendarSummary };
+type Event = CalendarData['events'][number];
+type Occurrence = CalendarData['occurrences'][number];
 export type EventList = { groups: EventGroup[]; range?: { from: string; to: string }; timeZone?: string; json: unknown };
 
 export async function listEvents(value: unknown, request: Request, now = new Date()): Promise<EventList> {
@@ -45,12 +46,12 @@ export async function listEvents(value: unknown, request: Request, now = new Dat
       throw error;
     }
     const { data } = result as { data: CalendarData };
-    groups.push({ calendar, events: data.events, occurrences: range ? data.occurrences : [] });
+    groups.push({ calendar, events: data.events, occurrences: range ? data.occurrences : [], exceptions: data.exceptions });
     singleResult = result;
   }
   // Preserve the established JSON response for explicit calendar/range calls.
   const json = input.calendar_id !== undefined && range ? singleResult : {
-    data: { calendars: groups.map(({ calendar, events, occurrences }) => ({ calendar, events, ...(range ? { occurrences } : {}) })), ...(range ?? {}) },
+    data: { calendars: groups.map(({ calendar, events, occurrences, exceptions }) => ({ calendar, events, ...(range ? { occurrences } : {}), ...(range && exceptions?.length ? { exceptions } : {}) })), ...(range ?? {}) },
   };
   return { groups, range, timeZone: input.time_zone, json };
 }
@@ -70,24 +71,34 @@ function when(start: string | number, end: string | number, allDay: boolean, zon
   return { sort: first, label: `${first}–${first.slice(0, 10) === last.slice(0, 10) ? last.slice(11) : last}` };
 }
 
+// Revision IDs identify a saved change to one occurrence, including a cleared location.
+function occurrenceLocations(edits: CalendarData['exceptions']) {
+  const changed = new Map(edits?.map(edit => [edit.revision, edit.fields?.location]));
+  return (occurrence: Occurrence, event?: Event) => changed.get(occurrence.extendedProps.revision ?? '') ?? event?.location;
+}
+
 export function formatEventList(list: EventList, options?: OutputOptions): string {
   const out = terminal(options);
   if (!list.groups.length) return `${out.muted('No calendars found.')}\n`;
   const heading = list.range ? `Events from ${list.range.from} to ${list.range.to} (end exclusive)` : 'All saved events · Repeating events shown once';
-  const sections = list.groups.map(({ calendar, events, occurrences }) => {
+  const sections = list.groups.map(({ calendar, events, occurrences, exceptions }) => {
+    const locationFor = occurrenceLocations(exceptions);
     const zone = list.timeZone ?? calendar.time_zone;
-    const row = (event: Events | undefined, title: string, start: string | number, end: string | number, allDay: boolean, repeating: boolean) => {
+    const row = (event: Event | undefined, title: string, start: string | number, end: string | number, allDay: boolean, repeating: boolean, location = event?.location) => {
       const time = when(start, end, allDay, zone);
       const recurrence = repeating && event && event.recurrence !== 'none' ? `Repeats ${event.recurrence}${event.repeat_until ? ` until ${event.repeat_until}` : ''}` : '';
       return { sort: time.sort, text: [out.title(title, 2), out.text(time.label, 4),
-        event?.location ? out.text(`Location: ${event.location}`, 4) : '',
+        location ? out.text(`Location: ${location}`, 4) : '',
         event?.notes?.trim() ? out.text(`Notes: ${event.notes}`, 4) : '', recurrence ? out.muted(recurrence, 4) : '',
         out.field('ID', event?.id, true),
       ].filter(Boolean).join('\n') };
     };
     const byId = new Map(events.map(event => [event.id, event]));
     const rows = list.range
-      ? occurrences.map(item => row(byId.get(item.extendedProps.seriesId), item.title, item.start, item.end, item.allDay, false))
+      ? occurrences.map(item => {
+        const event = byId.get(item.extendedProps.seriesId);
+        return row(event, item.title, item.start, item.end, item.allDay, false, locationFor(item, event));
+      })
       : events.map(event => row(event, event.title, event.all_day ? event.start_date! : event.start_at!, event.all_day ? event.end_date! : event.end_at!, Boolean(event.all_day), true));
     rows.sort((a, b) => a.sort.localeCompare(b.sort));
     return `${out.title(calendar.name)}\n${out.field('Group', calendar.group)}\n${out.field('Time zone', zone)}\n\n${rows.length ? rows.map(item => item.text).join('\n\n') : out.muted(`No events${list.range ? ' in this range' : ''}.`, 2)}`;
