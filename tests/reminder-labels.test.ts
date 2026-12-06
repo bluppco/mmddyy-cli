@@ -69,3 +69,30 @@ test('reminder list and detail output display all labels including spaced and Un
   expect(formatOutput({ data: reminder }, 'update_reminder', options)).toContain('Labels: Health care, 家庭');
   expect(formatOutput({ data: { ...reminder, labels: [] } }, 'update_reminder', options)).not.toContain('Labels:');
 });
+
+test('reminder CLI preserves recurrence choices and the occurrence date on completion', async () => {
+  const create = await run(['reminders', 'create', '--title', 'Water plants', '--due-date', '2026-12-10', '--recurrence', 'weekly']);
+  expect(create.status, create.stderr).toBe(0);
+  expect(JSON.parse(create.stdout).data.input).toMatchObject({ title: 'Water plants', due_date: '2026-12-10', recurrence: 'weekly' });
+  const stop = await run(['reminders', 'update', '--reminder', 'item', '--recurrence', 'none']);
+  expect(stop.status, stop.stderr).toBe(0);
+  expect(JSON.parse(stop.stdout).data.input).toEqual({ reminder_id: 'item', recurrence: 'none' });
+  const complete = await run(['reminders', 'complete', '--reminder', 'item', '--occurrence-date', '2026-12-10']);
+  expect(complete.status, complete.stderr).toBe(0);
+  expect(JSON.parse(complete.stdout).data.input).toEqual({ reminder_id: 'item', occurrence_date: '2026-12-10' });
+  const invalid = await run(['reminders', 'create', '--title', 'Water plants', '--recurrence', 'hourly']);
+  expect(invalid.status, invalid.stderr).toBe(2);
+  const invalidDate = await run(['reminders', 'complete', '--reminder', 'item', '--occurrence-date', '2026-02-30']);
+  expect(invalidDate.status, invalidDate.stderr).toBe(2);
+});
+
+test('reminder output shows repeat frequency alongside the current due date', () => {
+  const item = { id: 'item', title: 'Water plants', due_date: '2026-12-17', completed_at: null, recurrence: 'weekly' };
+  for (const operation of ['list_reminders', 'complete_reminder'] as const) {
+    const data = operation === 'list_reminders' ? { reminders: [item] } : item;
+    const output = formatOutput({ data }, operation, { color: false, columns: 80 });
+    expect(output).toContain('Repeat: weekly');
+    expect(output).toContain('2026-12-17');
+    expect(output).toContain('[ ] Water plants');
+  }
+});

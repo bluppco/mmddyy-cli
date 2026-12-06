@@ -273,6 +273,7 @@ login to grant reminder access. A write-only grant can mutate items by ID.
 
 ```sh
 md reminders create --title 'Call dentist' --due-date 2026-12-10 --label Health --label 'Phone calls'
+md reminders create --title 'Water plants' --due-date 2026-12-10 --recurrence weekly
 md reminders list
 md reminders list --status completed
 md reminders list --status all
@@ -281,6 +282,8 @@ md reminders update --reminder REMINDER_ID --clear-due-date
 md reminders update --reminder REMINDER_ID --label Personal --label Errands
 md reminders update --reminder REMINDER_ID --clear-labels
 md reminders complete --reminder REMINDER_ID
+md reminders complete --reminder RECURRING_ID --occurrence-date 2026-12-10
+md reminders update --reminder RECURRING_ID --recurrence none
 md reminders reopen --reminder REMINDER_ID
 md reminders delete --reminder REMINDER_ID
 ```
@@ -289,7 +292,14 @@ Each item belongs to your private account checklist. Due dates are optional cale
 dates in `YYYY-MM-DD` format. The default list shows open items with dated items
 first. Use `--json` for the original response or `--input` for JSON input, including
 `"due_date": null` to clear a date. Supply the same `--request-id` when retrying a
-create. Complete and reopen set an explicit state and can be retried safely.
+create. One-time completion and reopening set an explicit state and can be retried safely.
+
+Use `--recurrence daily`, `weekly`, `monthly`, or `yearly` to repeat a dated reminder.
+Completing it advances its due date by one occurrence and keeps it open. Pass its
+displayed due date with `--occurrence-date` and retain that date when retrying.
+A stale date returns a conflict without advancing the reminder. List reminders to
+check the current due date after an uncertain reply. Use `--recurrence none` to stop
+repeating. Text output shows the repeat frequency beside the current due date.
 
 Repeat `--label` to add multiple private labels. An update replaces the whole label
 list; omitting labels preserves it, and `--clear-labels` removes every label.

@@ -31,6 +31,7 @@ export function formatOutput(value: unknown, operation?: OperationName, options?
   if (typeof object(data).connected === 'boolean') return `${out.success(object(data).connected ? 'Connected.' : 'Disconnected.')}\n`;
   const reminder = (item: RecordData) => out.record(`${item.completed_at == null ? '[ ]' : '[x]'} ${String(item.title ?? 'Reminder')}`, [
     field('id', item.id), field('due_date', item.due_date ?? 'No due date'),
+    ...(typeof item.recurrence === 'string' && item.recurrence !== 'none' ? [field('repeat', item.recurrence)] : []),
     ...(Array.isArray(item.labels) && item.labels.length ? [field('labels', item.labels.join(', '))] : []),
     ...(item.completed_at == null ? [] : [field('completed_at', item.completed_at)]),
   ]);
