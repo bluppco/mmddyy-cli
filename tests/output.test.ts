@@ -99,3 +99,22 @@ test('CLI routes lists, details and confirmations while preserving full JSON and
     }
   }
 });
+
+test('reminder output includes checkbox state, due dates and stable IDs', () => {
+  const value = { data: { reminders: [
+    { id: 'open', title: 'Call dentist', due_date: '2026-12-10', completed_at: null },
+    { id: 'done', title: 'Book visit', due_date: null, completed_at: 1 },
+  ] } };
+  const output = formatOutput(value, 'list_reminders');
+  expect(output).toContain('[ ] Call dentist');
+  expect(output).toContain('[x] Book visit');
+  expect(output).toContain('2026-12-10');
+  expect(output).toContain('No due date');
+  expect(output).toContain('open');
+  expect(formatOutput({ data: { reminders: [] } }, 'list_reminders')).toContain('No reminders found.');
+});
+
+
+test('reminder deletion confirms the service deleted response', () => {
+  expect(formatOutput({ data: { deleted: true } }, 'delete_reminder', plain)).toBe('Reminder deleted.\n');
+});

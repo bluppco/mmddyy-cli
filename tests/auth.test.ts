@@ -64,3 +64,28 @@ test('credentials are isolated by origin, private, and serialized across callers
     if (process.platform !== 'win32') expect((await stat(store.path)).mode & 0o777).toBe(0o600);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+
+test('refresh preserves granted reminder permissions and honors an explicitly narrowed response', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mmddyy-reminder-grants-'));
+  const store = new AuthStore('https://mcp.mmddyy.app', directory);
+  const granted = 'read reminders:read reminders:write';
+  const fetchMock = spyOn(globalThis, 'fetch');
+  try {
+    await store.locked(async (_state, save) => save({ origin: store.origin, client_id: 'client', access_token: 'old-access', refresh_token: 'old-refresh', expires_at: 0, scope: granted }));
+    fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'renewed', refresh_token: 'renewed-refresh', expires_in: 900 }));
+    expect(await store.access()).toBe('renewed');
+    expect(JSON.parse(await readFile(store.path, 'utf8')).scope).toBe(granted);
+    fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'narrowed', refresh_token: 'narrowed-refresh', expires_in: 900, scope: 'reminders:read' }));
+    expect(await store.access('renewed')).toBe('narrowed');
+    expect(JSON.parse(await readFile(store.path, 'utf8')).scope).toBe('reminders:read');
+    for (const [, init] of fetchMock.mock.calls) {
+      const form = new URLSearchParams(String(init?.body));
+      expect(form.get('grant_type')).toBe('refresh_token');
+      expect(form.has('scope')).toBe(false);
+    }
+  } finally {
+    fetchMock.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

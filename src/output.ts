@@ -25,9 +25,17 @@ export function formatOutput(value: unknown, operation?: OperationName, options?
       ? item.published_calendar_ids.map(id => out.field('Published calendar ID', id, true))
       : [out.field('Published calendars', 'None')] : []),
   ]);
-  const success: Partial<Record<OperationName, string>> = { delete_event: 'Event removed from this calendar.', remove_member: 'Member removed.', revoke_invite: 'Invitation revoked.' };
+  const success: Partial<Record<OperationName, string>> = { delete_reminder: 'Reminder deleted.', delete_event: 'Event removed from this calendar.', remove_member: 'Member removed.', revoke_invite: 'Invitation revoked.' };
+  if (operation === 'delete_reminder' && object(data).deleted === true) return `${out.success(success.delete_reminder!)}\n`;
   if (object(data).ok === true && operation && success[operation]) return `${out.success(success[operation]!)}\n`;
   if (typeof object(data).connected === 'boolean') return `${out.success(object(data).connected ? 'Connected.' : 'Disconnected.')}\n`;
+  const reminder = (item: RecordData) => out.record(`${item.completed_at == null ? '[ ]' : '[x]'} ${String(item.title ?? 'Reminder')}`, [
+    field('id', item.id), field('due_date', item.due_date ?? 'No due date'),
+    ...(Array.isArray(item.labels) && item.labels.length ? [field('labels', item.labels.join(', '))] : []),
+    ...(item.completed_at == null ? [] : [field('completed_at', item.completed_at)]),
+  ]);
+  if (operation === 'list_reminders') return list(object(data).reminders, 'No reminders found.', reminder);
+  if (operation && ['create_reminder', 'update_reminder', 'complete_reminder', 'reopen_reminder'].includes(operation)) return `${reminder(object(data))}\n`;
   if (operation === 'list_calendars') return formatCalendars(data as Parameters<typeof formatCalendars>[0], options);
   if (operation === 'list_workspaces') return list(data, 'No workspaces found.', workspace);
   if (operation === 'list_members' || operation === 'update_member') {

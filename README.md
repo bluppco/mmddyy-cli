@@ -11,7 +11,7 @@ md events list
 ```
 
 `auth login` opens mmddyy in your browser. Sign in and choose read, write, sharing,
-and/or profile access. Profile access allows publishing selected calendars. Each connection has its own session; existing calendar roles still
+profile, and reminder access. Profile access allows publishing selected calendars. Each connection has its own session; existing calendar roles still
 apply. `--no-browser` prints the URL instead. The browser callback must reach the
 CLI's loopback listener on the same machine.
 
@@ -32,7 +32,7 @@ md auth logout
 ```
 
 Use `--help` on any command to see its options. Command groups are `workspaces`,
-`calendars`, `events`, `members`, and `invites`. `whoami` displays your account.
+`calendars`, `events`, `reminders`, `members`, and `invites`. `whoami` displays your account.
 Workspaces support list/create; calendars support list/create/update. The remaining
 commands mirror the application's event and sharing workflows.
 
@@ -263,3 +263,41 @@ ORIGINAL_DATE_OR_INSTANT --title TITLE` to change one occurrence. `md occurrence
 delete` cancels one occurrence. For a previously changed occurrence, pass its current
 `--previous-revision` from the event-list result. Keep the original start identifier
 after moving an occurrence.
+
+## Personal reminders
+
+Authorize **Read your private reminders checklist** (`reminders:read`) and/or
+**Create, edit, complete, reopen and delete your private reminders**
+(`reminders:write`) during `md auth login`. Existing calendar grants require a new
+login to grant reminder access. A write-only grant can mutate items by ID.
+
+```sh
+md reminders create --title 'Call dentist' --due-date 2026-12-10 --label Health --label 'Phone calls'
+md reminders list
+md reminders list --status completed
+md reminders list --status all
+md reminders update --reminder REMINDER_ID --title 'Book checkup'
+md reminders update --reminder REMINDER_ID --clear-due-date
+md reminders update --reminder REMINDER_ID --label Personal --label Errands
+md reminders update --reminder REMINDER_ID --clear-labels
+md reminders complete --reminder REMINDER_ID
+md reminders reopen --reminder REMINDER_ID
+md reminders delete --reminder REMINDER_ID
+```
+
+Each item belongs to your private account checklist. Due dates are optional calendar
+dates in `YYYY-MM-DD` format. The default list shows open items with dated items
+first. Use `--json` for the original response or `--input` for JSON input, including
+`"due_date": null` to clear a date. Supply the same `--request-id` when retrying a
+create. Complete and reopen set an explicit state and can be retried safely.
+
+Repeat `--label` to add multiple private labels. An update replaces the whole label
+list; omitting labels preserves it, and `--clear-labels` removes every label.
+JSON input uses `"labels": ["Health", "Phone calls"]` or `"labels": []` to clear.
+Explicit flags override JSON input. Labels are trimmed, case-insensitive duplicates
+collapse to their first spelling, and each reminder supports up to 12 distinct
+labels of 40 characters (UTF-16 units) each. Commas and control characters are
+rejected. Text lists and reminder details show labels; `--json` includes the array.
+
+Dated items appear in **All calendars → Agenda** on their due date. Earlier open
+items appear under **Overdue** in today's Agenda. Web and iOS share the checklist.

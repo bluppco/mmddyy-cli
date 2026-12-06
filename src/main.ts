@@ -23,7 +23,7 @@ auth.command('logout').action(async () => { await store().logout(); output({ dat
 auth.command('status').action(async () => output(await call(store(), 'get_account', {})));
 program.command('mcp').description('Serve calendar tools over stdio; use auth login when prompted.').action(async () => { await serveStdio(store()); });
 const groups = new Map<string, Command>();
-const flagFor = (field: string) => ({ calendar_id: 'calendar', workspace_id: 'workspace', event_id: 'event', member_id: 'member', invite_id: 'invite' } as Record<string, string>)[field] ?? field.replaceAll('_', '-');
+const flagFor = (field: string) => ({ reminder_id: 'reminder', calendar_id: 'calendar', workspace_id: 'workspace', event_id: 'event', member_id: 'member', invite_id: 'invite' } as Record<string, string>)[field] ?? field.replaceAll('_', '-');
 const camel = (flag: string) => flag.replace(/-([a-z])/g, (_, char: string) => char.toUpperCase());
 for (const [path, name] of Object.entries(commandTools) as [string, OperationName][]) {
   const parts = path.split(' ');
@@ -34,6 +34,7 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
   }
   const op = operations[name];
   const command = parent.command(parts.at(-1)!).description(op.description).option('--input <file>', 'Read a JSON object from a file, or - for stdin');
+  if (name === 'update_reminder') command.option('--clear-due-date', 'Remove the reminder due date').option('--clear-labels', 'Remove every reminder label');
   if (name === 'export_calendar') command.option('--output <file>', 'Write the iCalendar snapshot to this file. Defaults to stdout.');
   if (name === 'list_events') command.description('List all saved events grouped by calendar. Optionally filter by calendar or date range.');
   for (const [field, schema] of Object.entries(op.schema.shape)) {
@@ -42,7 +43,8 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
       : name === 'list_events' && field === 'from' ? 'Range start: ISO datetime with offset. Supply with --to; otherwise list all saved events.'
       : name === 'list_events' && field === 'to' ? 'Exclusive range end: ISO datetime with offset. Supply with --from.'
       : schema.description ?? field.replaceAll('_', ' ');
-    command.option(field === 'all_day' ? '--all-day' : `--${flag} <value>`, description);
+    if (field === 'labels') command.option('--label <name>', 'Reminder label; repeat to set multiple labels (replaces all labels on update)', (value: string, previous: string[] = []) => [...previous, value]);
+    else command.option(field === 'all_day' ? '--all-day' : `--${flag} <value>`, description);
   }
   if ('all_day' in op.schema.shape) command.option('--timed', 'Set all_day to false');
   command.action(async options => {
@@ -61,7 +63,7 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
       input = z.record(z.string(), z.unknown()).parse(value);
     }
     for (const field of Object.keys(op.schema.shape)) {
-      const value = options[camel(flagFor(field))];
+      const value = options[field === 'labels' ? 'label' : camel(flagFor(field))];
       if (value === undefined) continue;
       if (field === 'published_calendar_ids' || field === 'calendar_ids') input[field] = String(value).split(',').map(id => id.trim()).filter(Boolean);
       else if (['travel_before', 'prep_before', 'wrap_after', 'travel_after'].includes(field)) {
@@ -71,6 +73,14 @@ for (const [path, name] of Object.entries(commandTools) as [string, OperationNam
         if (value !== 'true' && value !== 'false') throw new CliError(`Use --${flagFor(field)} true or false.`, 'invalid_input', 400);
         input[field] = value === 'true';
       } else input[field] = value;
+    }
+    if (options.clearDueDate) {
+      if (input.due_date !== undefined && input.due_date !== null) throw new CliError('Choose --due-date or --clear-due-date.', 'invalid_input', 400);
+      input.due_date = null;
+    }
+    if (options.clearLabels) {
+      if (options.label !== undefined) throw new CliError('Choose --label or --clear-labels.', 'invalid_input', 400);
+      input.labels = [];
     }
     if (options.timed) {
       if (options.allDay) throw new CliError('Choose --all-day or --timed.', 'invalid_input', 400);

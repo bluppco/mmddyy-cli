@@ -109,3 +109,39 @@ test('personal time CLI sends typed minutes, layout choices and the original occ
     travel_before: 30, prep_before: 15, wrap_after: 0, travel_after: 0, prep_first: true, travel_first_after: false,
   } });
 });
+
+test('reminder commands carry IDs, dates, status and clear dates through the normal parser', async () => {
+  const cases = [
+    { args: ['reminders', 'create', '--title', 'Call dentist', '--due-date', '2026-12-10'], name: 'create_reminder', input: { title: 'Call dentist', due_date: '2026-12-10' } },
+    { args: ['reminders', 'update', '--reminder', 'item', '--clear-due-date'], name: 'update_reminder', input: { reminder_id: 'item', due_date: null } },
+    { args: ['reminders', 'list', '--status', 'completed'], name: 'list_reminders', input: { status: 'completed' } },
+    { args: ['reminders', 'complete', '--reminder', 'item'], name: 'complete_reminder', input: { reminder_id: 'item' } },
+    { args: ['reminders', 'reopen', '--reminder', 'item'], name: 'reopen_reminder', input: { reminder_id: 'item' } },
+  ];
+  for (const scenario of cases) {
+    const script = `import { mock } from 'bun:test';
+      mock.module(process.cwd() + '/src/client.ts', () => ({ connect: async () => {}, call: async (_store, name, input) => ({ data: { name, input } }) }));
+      process.execArgv = [];
+      process.argv = [process.execPath, 'src/main.ts', '--json', ...${JSON.stringify(scenario.args)}];
+      await import(process.cwd() + '/src/main.ts');`;
+    const child = Bun.spawn([process.execPath, '--eval', script], { stdout: 'pipe', stderr: 'pipe' });
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(status, stderr).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({ data: { name: scenario.name, input: scenario.input } });
+  }
+});
+
+test('reminder date and status mistakes fail before authentication', async () => {
+  for (const args of [
+    ['reminders', 'create', '--title', 'Call', '--due-date', '0000-01-01'],
+    ['reminders', 'create', '--title', 'Call', '--due-date', '2026-02-30'],
+    ['reminders', 'list', '--status', 'pending'],
+    ['reminders', 'update', '--reminder', 'item', '--due-date', '2026-12-10', '--clear-due-date'],
+  ]) {
+    const child = Bun.spawn([process.execPath, 'src/main.ts', '--json', ...args], { stdout: 'pipe', stderr: 'pipe' });
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(status, stderr).toBe(2);
+    expect(stdout).toBe('');
+    expect(JSON.parse(stderr)).toMatchObject({ error: { code: 'invalid_input', status: 400 } });
+  }
+});
