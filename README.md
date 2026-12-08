@@ -298,7 +298,10 @@ Use `--recurrence daily`, `weekly`, `monthly`, or `yearly` to repeat a dated rem
 Completing it advances its due date by one occurrence and keeps it open. Pass its
 displayed due date with `--occurrence-date` and retain that date when retrying.
 A stale date returns a conflict without advancing the reminder. List reminders to
-check the current due date after an uncertain reply. Use `--recurrence none` to stop
+check the current due date after an uncertain reply. To undo a recurring check,
+run `md reminders reopen --reminder ID --undo-completion TOKEN` with the listed
+Undo completion value. To check it again after undo, include the listed
+`--completion-revision TOKEN` with `--occurrence-date DATE`. Keep both values on retries. Use `--recurrence none` to stop
 repeating. Text output shows the repeat frequency beside the current due date.
 
 Repeat `--label` to add multiple private labels. An update replaces the whole label

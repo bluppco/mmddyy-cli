@@ -80,6 +80,12 @@ test('reminder CLI preserves recurrence choices and the occurrence date on compl
   const complete = await run(['reminders', 'complete', '--reminder', 'item', '--occurrence-date', '2026-12-10']);
   expect(complete.status, complete.stderr).toBe(0);
   expect(JSON.parse(complete.stdout).data.input).toEqual({ reminder_id: 'item', occurrence_date: '2026-12-10' });
+  const recheck = await run(['reminders', 'complete', '--reminder', 'item', '--occurrence-date', '2026-12-10', '--completion-revision', 'previous']);
+  expect(recheck.status, recheck.stderr).toBe(0);
+  expect(JSON.parse(recheck.stdout).data.input).toEqual({ reminder_id: 'item', occurrence_date: '2026-12-10', completion_revision: 'previous' });
+  const reopen = await run(['reminders', 'reopen', '--reminder', 'item', '--undo-completion', 'latest']);
+  expect(reopen.status, reopen.stderr).toBe(0);
+  expect(JSON.parse(reopen.stdout).data.input).toEqual({ reminder_id: 'item', undo_completion: 'latest' });
   const invalid = await run(['reminders', 'create', '--title', 'Water plants', '--recurrence', 'hourly']);
   expect(invalid.status, invalid.stderr).toBe(2);
   const invalidDate = await run(['reminders', 'complete', '--reminder', 'item', '--occurrence-date', '2026-02-30']);
@@ -95,4 +101,11 @@ test('reminder output shows repeat frequency alongside the current due date', ()
     expect(output).toContain('2026-12-17');
     expect(output).toContain('[ ] Water plants');
   }
+});
+
+test('reminder output includes the token needed for the next action', () => {
+  const item = { id: 'item', title: 'Call', recurrence: 'weekly' };
+  const render = (fields: object) => formatOutput({ data: { reminders: [{ ...item, ...fields }] } }, 'list_reminders', { color: false, columns: 80 });
+  expect(render({ latest_completion: { id: 'receipt', date: '2026-12-10' } })).toContain('Undo completion: receipt');
+  expect(render({ completion_revision: 'receipt' })).toContain('Completion revision: receipt');
 });

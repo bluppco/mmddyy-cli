@@ -34,6 +34,8 @@ export function formatOutput(value: unknown, operation?: OperationName, options?
     ...(typeof item.recurrence === 'string' && item.recurrence !== 'none' ? [field('repeat', item.recurrence)] : []),
     ...(Array.isArray(item.labels) && item.labels.length ? [field('labels', item.labels.join(', '))] : []),
     ...(item.completed_at == null ? [] : [field('completed_at', item.completed_at)]),
+    ...(item.latest_completion ? [field('undo_completion', object(item.latest_completion).id)] : []),
+    ...(item.completion_revision ? [field('completion_revision', item.completion_revision)] : []),
   ]);
   if (operation === 'list_reminders') return list(object(data).reminders, 'No reminders found.', reminder);
   if (operation && ['create_reminder', 'update_reminder', 'complete_reminder', 'reopen_reminder'].includes(operation)) return `${reminder(object(data))}\n`;
